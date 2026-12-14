@@ -1,0 +1,67 @@
+# Zero-cost runtime: GitHub-hosted runners are free and unlimited for public repositories.
+# Each run is an ephemeral VM, which doubles as the sandbox for the target repo's tests.
+name: patchwright
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Public GitHub repo to patch (owner/name)"
+        required: true
+      ref:
+        description: "Branch or tag (blank = default branch)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: patchwright-${{ github.event.inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Patchwright
+        run: pip install -e .
+
+      - name: Check out target repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.inputs.target }}
+          ref: ${{ github.event.inputs.ref }}
+          path: target
+          persist-credentials: false
+
+      - name: Run agent
+        id: run
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          PW_RUNS_DIR: runs
+        run: |
+          set +e
+          python -m patchwright run target --run-id "gh-${{ github.run_id }}"
+          echo "exit=$?" >> "$GITHUB_OUTPUT"
+          cat runs/*/report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload trace, checkpoint and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: patchwright-run-${{ github.run_id }}
+          path: |
+            runs/*/trace.jsonl
+            runs/*/state.json
+            runs/*/report.md
+            runs/*/summary.json
