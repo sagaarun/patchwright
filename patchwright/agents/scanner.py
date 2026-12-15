@@ -81,6 +81,7 @@ class OSVClient:
                     summary=detail.get("summary", "")[:300],
                     fixed_versions=_fixed_versions(detail, dep.name),
                     aliases=detail.get("aliases", []),
+                    affected_versions=_affected_versions(detail, dep.name),
                 ))
         return out
 
@@ -96,6 +97,15 @@ def _fixed_versions(detail: dict, pkg: str) -> list[str]:
                 if "fixed" in ev:
                     fixed.append(ev["fixed"])
     return sorted(set(fixed))
+
+
+def _affected_versions(detail: dict, pkg: str) -> list[str]:
+    out: set[str] = set()
+    for aff in detail.get("affected", []):
+        p = aff.get("package", {})
+        if p.get("ecosystem") == "PyPI" and normalize(p.get("name", "")) == pkg:
+            out.update(aff.get("versions", []) or [])
+    return sorted(out)
 
 
 def scan(repo: str, osv: OSVClient, tracer: Tracer | None = None) -> tuple[list[Dependency], list[Vulnerability]]:

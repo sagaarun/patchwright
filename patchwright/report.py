@@ -12,16 +12,39 @@ BADGE = {
 }
 
 
+def group_advisories(vulns):
+    """OSV returns the same CVE under several IDs (GHSA-..., PYSEC-...). Merge them for humans."""
+    groups: list[dict] = []
+    for v in vulns:
+        keys = {v.id, *v.aliases}
+        g = next((g for g in groups if g["pkg"] == v.package and g["keys"] & keys), None)
+        if g is None:
+            g = {"pkg": v.package, "ver": v.current_version, "keys": set(), "ids": [], "summary": ""}
+            groups.append(g)
+        g["keys"] |= keys
+        g["ids"].append(v.id)
+        g["summary"] = g["summary"] or v.summary
+    out = []
+    for g in groups:
+        cves = sorted(k for k in g["keys"] if k.startswith("CVE-"))
+        out.append((g["pkg"], g["ver"], cves + sorted(set(g["ids"])), g["summary"]))
+    return out
+
+
 def render_report(s: RunState, diff: str = "") -> str:
     lines = [f"## Patchwright: {BADGE.get(s.status, s.status)}", ""]
     if s.vulnerabilities:
         lines += ["### Vulnerabilities found", "| Package | Version | Advisory | Summary |", "|---|---|---|---|"]
-        for v in s.vulnerabilities:
-            alias = next((a for a in v.aliases if a.startswith("CVE-")), "")
-            lines.append(f"| {v.package} | {v.current_version} | {v.id} {alias} | {v.summary[:90]} |")
+        for pkg, ver, ids, summary in group_advisories(s.vulnerabilities):
+            lines.append(f"| {pkg} | {ver} | {', '.join(ids)} | {summary[:90]} |")
         lines.append("")
     if s.upgrades:
-        lines += ["### Upgrades", *[f"- `{u.package}` {u.from_version} → **{u.to_version}**" for u in s.upgrades], ""]
+        lines += ["### Upgrades"]
+        for u in s.upgrades:
+            lines.append(f"- `{u.package}` {u.from_version} → **{u.to_version}**")
+            if u.rationale:
+                lines.append(f"  - _Why this version:_ {u.rationale}")
+        lines.append("")
     if s.unfixable:
         lines += [f"**No fix published yet for:** {', '.join(s.unfixable)}", ""]
     if s.baseline and s.last_verify:

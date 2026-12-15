@@ -30,7 +30,7 @@ from .trace import Tracer
 
 class Orchestrator:
     def __init__(self, state: RunState, settings: Settings, store: CheckpointStore, tracer: Tracer,
-                 router: Router, verifier: Verifier, osv: scanner.OSVClient):
+                 router: Router, verifier: Verifier, osv: scanner.OSVClient, index=None):
         self.s = state
         self.cfg = settings
         self.store = store
@@ -38,6 +38,7 @@ class Orchestrator:
         self.router = router
         self.verifier = verifier
         self.osv = osv
+        self.index = index
         self.handlers: dict[Node, Callable[[], Node]] = {
             Node.SCAN: self._scan, Node.PLAN: self._plan, Node.BASELINE: self._baseline,
             Node.PATCH: self._patch, Node.VERIFY: self._verify, Node.FIX: self._fix,
@@ -88,7 +89,7 @@ class Orchestrator:
         return Node.PLAN
 
     def _plan(self) -> Node:
-        self.s.upgrades, self.s.unfixable = planner.plan(self.s.vulnerabilities, self.tracer)
+        self.s.upgrades, self.s.unfixable = planner.plan(self.s.vulnerabilities, self.tracer, self.index)
         if not self.s.upgrades:
             self.s.status = "failed"
             self.s.error = "no fixed versions published for the detected vulnerabilities"
@@ -141,18 +142,19 @@ class Orchestrator:
 
     def _escalate(self) -> Node:
         if self.s.escalations >= self.cfg.budget.max_escalations:
-            return self._fail("dependency resolution failed at every candidate version")
-        self.s.escalations += 1
+            return self._fail("dependency install failed at every candidate version within the escalation budget")
         moved = False
         for u in self.s.upgrades:
-            higher = [c for c in u.candidates if planner._v(c) > planner._v(u.to_version)]
-            if higher:
-                self.tracer.event("escalate", package=u.package, frm=u.to_version, to=higher[0])
-                u.to_version = higher[0]
+            i = u.candidates.index(u.to_version) if u.to_version in u.candidates else -1
+            if i + 1 < len(u.candidates):
+                nxt = u.candidates[i + 1]
+                self.tracer.event("escalate", package=u.package, frm=u.to_version, to=nxt)
+                u.to_version = nxt
                 moved = True
         if not moved:
-            return self._fail("install conflict and no higher fixed version to try:\n"
+            return self._fail("install failed and no further candidate version to try:\n"
                               + (self.s.last_verify.log_tail[-800:] if self.s.last_verify else ""))
+        self.s.escalations += 1
         return Node.PATCH
 
     def _report(self) -> Node:

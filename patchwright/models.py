@@ -21,6 +21,7 @@ class Vulnerability(BaseModel):
     summary: str = ""
     fixed_versions: list[str] = Field(default_factory=list)
     aliases: list[str] = Field(default_factory=list)
+    affected_versions: list[str] = Field(default_factory=list)  # explicit list from OSV, if given
 
 
 class Upgrade(BaseModel):
@@ -28,7 +29,8 @@ class Upgrade(BaseModel):
     from_version: str
     to_version: str
     fixes: list[str]
-    candidates: list[str] = Field(default_factory=list)  # escalation ladder, ascending
+    candidates: list[str] = Field(default_factory=list)  # escalation ladder, in preference order
+    rationale: str = ""
 
 
 class TestOutcome(str, Enum):

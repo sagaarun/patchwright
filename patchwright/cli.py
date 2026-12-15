@@ -12,6 +12,7 @@ import sys
 import time
 import uuid
 
+from .agents.registry import PyPIIndex
 from .agents.scanner import OSVClient
 from .agents.verifier import Verifier
 from .config import Settings
@@ -30,7 +31,7 @@ def build(state: RunState, cfg: Settings, store: CheckpointStore) -> Orchestrato
     router.calls, router.tokens = state.llm_calls, state.llm_tokens  # budget survives resume
     verifier = Verifier(venv_dir=os.path.join(rd, "venv"), use_venv=cfg.use_venv,
                         timeout_s=cfg.budget.test_timeout_s, tracer=tracer)
-    return Orchestrator(state, cfg, store, tracer, router, verifier, OSVClient())
+    return Orchestrator(state, cfg, store, tracer, router, verifier, OSVClient(), PyPIIndex())
 
 
 def finish(state: RunState, store: CheckpointStore) -> int:
