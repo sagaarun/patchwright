@@ -41,7 +41,8 @@ def render_report(s: RunState, diff: str = "") -> str:
     if s.upgrades:
         lines += ["### Upgrades"]
         for u in s.upgrades:
-            lines.append(f"- `{u.package}` {u.from_version} → **{u.to_version}**")
+            kind = "" if u.fixes else " _(co-upgrade)_"
+            lines.append(f"- `{u.package}` {u.from_version} → **{u.to_version}**{kind}")
             if u.rationale:
                 lines.append(f"  - _Why this version:_ {u.rationale}")
         lines.append("")

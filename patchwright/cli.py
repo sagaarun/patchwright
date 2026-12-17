@@ -41,7 +41,7 @@ def finish(state: RunState, store: CheckpointStore) -> int:
     summary = {
         "run_id": state.run_id, "status": state.status, "repo": os.path.basename(state.repo_path.rstrip("/")),
         "vulns": len(state.vulnerabilities), "upgrades": [u.model_dump() for u in state.upgrades],
-        "fix_attempts": state.fix_attempts, "escalations": state.escalations, "llm_calls": state.llm_calls,
+        "fix_attempts": state.fix_attempts, "edits": len(state.applied_edits), "escalations": state.escalations, "llm_calls": state.llm_calls,
         "duration_s": round(time.time() - state.started_at, 1), "error": state.error, "path": state.history,
     }
     with open(os.path.join(rd, "summary.json"), "w", encoding="utf-8") as f:
@@ -78,7 +78,13 @@ def main(argv: list[str] | None = None) -> int:
     pb = sub.add_parser("publish", help="open/update a PR for a finished run (needs PW_GITHUB_TOKEN)")
     pb.add_argument("run_id")
     pb.add_argument("--target", required=True, help="owner/name of the repository")
+    br = sub.add_parser("bench-report", help="aggregate benchmark artifacts into a scored table")
+    br.add_argument("artifacts")
+    br.add_argument("--manifest", default="benchmark/cases.json")
     a = ap.parse_args(argv)
+    if a.cmd == "bench-report":
+        from .bench import main as bench_main
+        return bench_main(a.artifacts, a.manifest)
 
     cfg = Settings()
     store = CheckpointStore(cfg.runs_dir)

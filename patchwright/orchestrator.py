@@ -18,11 +18,11 @@ import subprocess
 import time
 from typing import Callable
 
-from .agents import fixer, patcher, planner, scanner
+from .agents import fixer, patcher, planner, resolver, scanner
 from .agents.verifier import Verifier
 from .config import Settings
 from .llm.router import BudgetExceeded, LLMUnavailable, Router
-from .models import Node, RunState, TestOutcome
+from .models import Node, RunState, TestOutcome, Upgrade
 from .report import render_report
 from .state import CheckpointStore
 from .trace import Tracer
@@ -159,6 +159,11 @@ class Orchestrator:
     def _escalate(self) -> Node:
         if self.s.escalations >= self.cfg.budget.max_escalations:
             return self._fail("dependency install failed at every candidate version within the escalation budget")
+        # 1) dependency negotiation: another pin blocks the upgrade -> co-upgrade it minimally
+        if self._co_upgrade():
+            self.s.escalations += 1
+            return Node.PATCH
+        # 2) otherwise walk each package's version ladder
         moved = False
         for u in self.s.upgrades:
             i = u.candidates.index(u.to_version) if u.to_version in u.candidates else -1
@@ -172,6 +177,43 @@ class Orchestrator:
                               + (self.s.last_verify.log_tail[-800:] if self.s.last_verify else ""))
         self.s.escalations += 1
         return Node.PATCH
+
+    def _co_upgrade(self) -> bool:
+        log = self.s.last_verify.log_tail if self.s.last_verify else ""
+        conflicts = resolver.parse_conflicts(log)
+        if not conflicts or self.index is None:
+            return False
+        by_pkg = {u.package: u for u in self.s.upgrades}
+        pinned = {d.name: d.version for d in self.s.dependencies}
+        changed = False
+        for c in conflicts:
+            if c.package not in pinned:
+                continue
+            try:
+                choice = resolver.choose(c, self.index.releases(c.package))
+            except Exception as e:
+                self.tracer.event("coupgrade.index_error", package=c.package, error=str(e)[:200])
+                continue
+            if choice is None:
+                self.tracer.event("coupgrade.unsatisfiable", package=c.package, spec=c.spec, by=c.required_by)
+                continue
+            why = f"co-upgrade required by {c.required_by} (needs {c.package}{c.spec})"
+            u = by_pkg.get(c.package)
+            if u is None:
+                u = Upgrade(package=c.package, from_version=pinned[c.package], to_version=choice, fixes=[],
+                            candidates=[choice], rationale=why)
+                self.s.upgrades.append(u)
+                by_pkg[c.package] = u
+            elif u.to_version != choice:
+                u.to_version, u.rationale = choice, f"{u.rationale}; {why}"
+                if choice not in u.candidates:
+                    u.candidates.insert(0, choice)
+            else:
+                continue
+            self.tracer.event("coupgrade", package=c.package, frm=c.pinned, to=choice, by=c.required_by,
+                              spec=c.spec)
+            changed = True
+        return changed
 
     def _report(self) -> Node:
         if self.s.status == "running":

@@ -13,4 +13,4 @@ patchwright = "patchwright.cli:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-norecursedirs = ["fixtures"]
+norecursedirs = ["fixtures", "benchmark"]

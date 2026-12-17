@@ -24,6 +24,8 @@ _INSECURE = {
     "pickle deserialisation": re.compile(r"\bpickle\.loads?\("),
     "Jinja autoescape disabled": re.compile(r"autoescape\s*=\s*False"),
     "debug mode enabled": re.compile(r"debug\s*=\s*True"),
+    "JWT signature verification disabled": re.compile(r"[\"']verify_signature[\"']\s*:\s*False|verify\s*=\s*False"),
+    "JWT 'none' algorithm": re.compile(r"algorithms?\s*=\s*\[?\s*[\"']none[\"']", re.I),
 }
 
 

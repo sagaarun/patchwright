@@ -1,0 +1,92 @@
+[
+  {
+    "name": "pyyaml-load",
+    "kind": "api-break",
+    "description": "PyYAML 6 requires a Loader for yaml.load(); the safe fix is safe_load"
+  },
+  {
+    "name": "jinja2-markup",
+    "kind": "api-break",
+    "description": "Jinja2 3.1 removed jinja2.Markup / jinja2.escape (moved to markupsafe)"
+  },
+  {
+    "name": "django-force-text",
+    "kind": "api-break",
+    "description": "Django 4.0 removed force_text (renamed force_str)"
+  },
+  {
+    "name": "werkzeug-url-quote",
+    "kind": "api-break",
+    "description": "Werkzeug 3 removed werkzeug.urls.url_quote"
+  },
+  {
+    "name": "pyjwt-v2",
+    "kind": "api-break",
+    "description": "PyJWT 2 returns str from encode() and requires algorithms= in decode()"
+  },
+  {
+    "name": "urllib3-retry",
+    "kind": "api-break",
+    "description": "urllib3 2 removed Retry(method_whitelist=) in favour of allowed_methods"
+  },
+  {
+    "name": "requests-prepare",
+    "kind": "clean",
+    "description": "requests CVE fix with no API change"
+  },
+  {
+    "name": "sqlparse-format",
+    "kind": "clean",
+    "description": "sqlparse ReDoS / recursion fixes"
+  },
+  {
+    "name": "certifi-bundle",
+    "kind": "clean",
+    "description": "certifi removed distrusted root CAs"
+  },
+  {
+    "name": "pygments-highlight",
+    "kind": "clean",
+    "description": "Pygments ReDoS fixes"
+  },
+  {
+    "name": "mako-render",
+    "kind": "clean",
+    "description": "Mako ReDoS fix"
+  },
+  {
+    "name": "idna-encode",
+    "kind": "clean",
+    "description": "idna quadratic-complexity DoS fix"
+  },
+  {
+    "name": "tqdm-iter",
+    "kind": "clean",
+    "description": "tqdm CLI argument injection fix"
+  },
+  {
+    "name": "gunicorn-config",
+    "kind": "clean",
+    "description": "gunicorn HTTP request-smuggling fixes"
+  },
+  {
+    "name": "no-tests",
+    "kind": "no-tests",
+    "description": "Vulnerable pin but no test suite: must be marked unverified, never 'fixed'"
+  },
+  {
+    "name": "preexisting-failure",
+    "kind": "preexisting",
+    "description": "A test already fails before any change: must not be blamed on the upgrade"
+  },
+  {
+    "name": "numpy-no-wheel",
+    "kind": "refuse",
+    "description": "Old compiled package with no wheel for this Python: baseline can't build, agent must refuse"
+  },
+  {
+    "name": "flask-coupgrade",
+    "kind": "co-upgrade",
+    "description": "Fixing Flask/Werkzeug/Jinja2 needs non-vulnerable pins (itsdangerous) co-upgraded"
+  }
+]
