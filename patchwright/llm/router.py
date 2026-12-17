@@ -118,6 +118,13 @@ class Router:
         self.breakers = {p.name: CircuitBreaker(clock=clock) for p in providers}
         self.calls = 0
         self.tokens = 0
+        for p in providers:  # self-healing providers report model switches/discovery into the trace
+            if hasattr(p, "on_event"):
+                p.on_event = self.tracer.event
+
+    def reset_breakers(self) -> None:
+        for b in self.breakers.values():
+            b.success()
 
     def _call_once(self, p: Provider, system: str, user: str) -> str:
         for attempt in range(self.max_retries + 1):

@@ -99,6 +99,7 @@ class RunState(BaseModel):
     last_verify: Optional[VerifyResult] = None
     fix_attempts: int = 0
     escalations: int = 0
+    llm_outage_waits: int = 0
     applied_edits: list[Edit] = Field(default_factory=list)
     fix_feedback: str = ""
     unfixable: list[str] = Field(default_factory=list)

@@ -39,6 +39,7 @@ class Orchestrator:
         self.verifier = verifier
         self.osv = osv
         self.index = index
+        self.sleep = time.sleep  # injectable for tests
         self.handlers: dict[Node, Callable[[], Node]] = {
             Node.SCAN: self._scan, Node.PLAN: self._plan, Node.BASELINE: self._baseline,
             Node.PATCH: self._patch, Node.VERIFY: self._verify, Node.FIX: self._fix,
@@ -61,7 +62,7 @@ class Orchestrator:
                 except BudgetExceeded as e:
                     nxt = self._fail(str(e))
                 except LLMUnavailable as e:
-                    nxt = self._fail(f"all LLM providers unavailable: {e}")
+                    nxt = self._on_llm_outage(node, e)
                 except Exception as e:  # unexpected bug: record it, still produce a report
                     self.tracer.event("run.exception", node=node.value, error=f"{type(e).__name__}: {e}")
                     nxt = self._fail(f"internal error in {node.value}: {type(e).__name__}: {e}")
@@ -73,6 +74,21 @@ class Orchestrator:
         self.tracer.event("run.end", status=self.s.status, llm_calls=self.s.llm_calls,
                           duration_s=round(time.time() - self.s.started_at, 1))
         return self.s
+
+    def _on_llm_outage(self, node: Node, e: Exception) -> Node:
+        """Every provider failed at once (e.g. Gemini 503 'high demand' + Groq misconfigured).
+        Free tiers recover within minutes, so wait and retry the SAME step a bounded number of
+        times; the failed round does not count as a fix attempt."""
+        b = self.cfg.budget
+        if node != Node.FIX or self.s.llm_outage_waits >= b.llm_outage_waits:
+            return self._fail(f"all LLM providers unavailable: {e}")
+        self.s.llm_outage_waits += 1
+        self.s.fix_attempts = max(0, self.s.fix_attempts - 1)
+        self.tracer.event("llm.outage_wait", wait_s=b.llm_outage_wait_s, round=self.s.llm_outage_waits,
+                          of=b.llm_outage_waits, cause=str(e)[:300])
+        self.sleep(b.llm_outage_wait_s)
+        self.router.reset_breakers()
+        return Node.FIX
 
     def _fail(self, reason: str) -> Node:
         self.s.error = reason
