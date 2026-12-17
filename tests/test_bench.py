@@ -1,6 +1,6 @@
 import json
 import os
-import py_compile
+import ast
 
 from patchwright.agents.scanner import _PIN
 from patchwright.bench import render, verdict
@@ -45,10 +45,11 @@ def test_every_case_is_well_formed():
         pins = [line for line in open(os.path.join(d, "deps.pin")) if line.strip()]
         assert pins and all(_PIN.match(line) for line in pins), c["name"]
         assert not os.path.exists(os.path.join(d, "requirements.txt")), "would trigger Dependabot alerts"
-        py_compile.compile(os.path.join(d, "app.py"), doraise=True)
+        ast.parse(open(os.path.join(d, "app.py")).read())  # syntax check without writing __pycache__
         tests = os.path.join(d, "tests")
         if c["kind"] == "no-tests":
             assert not os.path.exists(tests)
         else:
             for fn in os.listdir(tests):
-                py_compile.compile(os.path.join(tests, fn), doraise=True)
+                if fn.endswith(".py"):
+                    ast.parse(open(os.path.join(tests, fn)).read())

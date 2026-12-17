@@ -76,3 +76,24 @@ def test_extract_json_handles_prose_and_fences():
     assert extract_json('here you go: {"a": 1} thanks') == '{"a": 1}'
     with pytest.raises(ValueError):
         extract_json("no json")
+
+
+def test_rate_limit_fails_over_immediately_when_alternative_exists():
+    limited = ScriptedProvider("gemini", [ProviderError("quota", 429, retry_after=40, retryable=True)] * 5)
+    groq = ScriptedProvider("groq", ['{"answer": 5}', '{"answer": 6}'])
+    r, clock = mk([limited, groq])
+    assert r.structured(Out, "s", "u").answer == 5
+    assert limited.calls == 1 and clock.sleeps == []          # no wasted retries, no sleeping
+    assert r.structured(Out, "s", "u").answer == 6
+    assert limited.calls == 1                                  # benched for its requested 40s
+    clock.t += 41
+    assert r.breakers["gemini"].allow()                        # and allowed back afterwards
+
+
+def test_daily_quota_benches_provider_for_an_hour():
+    msg = "gemini HTTP 429: Quota exceeded for metric generate_content_free_tier_requests, limit: 20, PerDay"
+    limited = ScriptedProvider("gemini", [ProviderError(msg, 429, retryable=True)])
+    r, clock = mk([limited, ScriptedProvider("groq", ['{"answer": 1}'])])
+    r.structured(Out, "s", "u")
+    clock.t += 600
+    assert not r.breakers["gemini"].allow()

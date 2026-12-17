@@ -71,18 +71,24 @@ class CircuitBreaker:
     clock: Callable[[], float] = time.monotonic
     failures: int = 0
     opened_at: Optional[float] = None
+    current_cooldown: Optional[float] = None
 
     @property
     def state(self) -> str:
         if self.opened_at is None:
             return "closed"
-        return "half_open" if self.clock() - self.opened_at >= self.cooldown_s else "open"
+        cool = self.current_cooldown if self.current_cooldown is not None else self.cooldown_s
+        return "half_open" if self.clock() - self.opened_at >= cool else "open"
+
+    def trip(self, cooldown_s: float) -> None:
+        """Open immediately for a provider-specified duration (e.g. a 429's retry delay)."""
+        self.opened_at, self.current_cooldown = self.clock(), cooldown_s
 
     def allow(self) -> bool:
         return self.state != "open"
 
     def success(self) -> None:
-        self.failures, self.opened_at = 0, None
+        self.failures, self.opened_at, self.current_cooldown = 0, None, None
 
     def failure(self, hard: bool = False) -> None:
         self.failures += 1
@@ -126,6 +132,9 @@ class Router:
         for b in self.breakers.values():
             b.success()
 
+    def _has_alternative(self, p: Provider) -> bool:
+        return any(q.name != p.name and self.breakers[q.name].allow() for q in self.providers)
+
     def _call_once(self, p: Provider, system: str, user: str) -> str:
         for attempt in range(self.max_retries + 1):
             if self.calls >= self.max_calls:
@@ -146,6 +155,15 @@ class Router:
                 # 401/403/404 => misconfigured: open breaker immediately, don't retry.
                 if not e.retryable:
                     self.breakers[p.name].failure(hard=True)
+                    raise
+                # Rate-limited while another provider is healthy: fail over NOW instead of sleeping and
+                # re-asking (a real benchmark run burned 3 calls per fix this way). Bench the provider for
+                # as long as it asked, or an hour if its daily quota is gone.
+                if e.status == 429 and self._has_alternative(p):
+                    text = str(e).lower().replace("_", "").replace(" ", "")
+                    cool = 3600.0 if "perday" in text else float(e.retry_after or 60)
+                    self.breakers[p.name].trip(cool)
+                    self.tracer.event("llm.rate_limited_failover", provider=p.name, cooldown_s=cool)
                     raise
                 self.breakers[p.name].failure()
                 if attempt == self.max_retries or not self.breakers[p.name].allow():

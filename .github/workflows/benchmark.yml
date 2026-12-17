@@ -72,6 +72,13 @@ jobs:
     needs: case
     if: always()
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write      # publish the dashboard
+      id-token: write   # required by deploy-pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -84,9 +91,21 @@ jobs:
           path: artifacts
       - name: Score
         run: python -m patchwright bench-report artifacts --manifest benchmark/cases.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Build dashboard
+        run: |
+          python -m patchwright site artifacts --manifest benchmark/cases.json --out site \
+            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+      - name: Deploy to GitHub Pages
+        id: deploy
+        uses: actions/deploy-pages@v4
+        continue-on-error: true   # benchmark results stay valid even if Pages isn't enabled yet
       - uses: actions/upload-artifact@v7
         with:
           name: benchmark-results
           path: |
             benchmark.md
             benchmark.json
+            site/index.html

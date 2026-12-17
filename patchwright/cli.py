@@ -81,7 +81,17 @@ def main(argv: list[str] | None = None) -> int:
     br = sub.add_parser("bench-report", help="aggregate benchmark artifacts into a scored table")
     br.add_argument("artifacts")
     br.add_argument("--manifest", default="benchmark/cases.json")
+    st = sub.add_parser("site", help="build the static dashboard from benchmark artifacts")
+    st.add_argument("artifacts")
+    st.add_argument("--manifest", default="benchmark/cases.json")
+    st.add_argument("--out", default="site")
+    st.add_argument("--run-url", default="")
     a = ap.parse_args(argv)
+    if a.cmd == "site":
+        from .site import build as build_site
+        d = build_site(a.artifacts, a.manifest, a.out, a.run_url)
+        print(f"site written to {a.out}/index.html ({len(d['cases'])} cases)")
+        return 0
     if a.cmd == "bench-report":
         from .bench import main as bench_main
         return bench_main(a.artifacts, a.manifest)

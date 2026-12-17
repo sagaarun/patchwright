@@ -7,3 +7,4 @@ __pycache__/
 .venv/
 benchmark.md
 benchmark.json
+site/
