@@ -74,7 +74,10 @@ class Verifier:
         if self.use_venv:
             steps.append([self.python, "-m", "pip", "install", "-q", "pytest"])
             for req in sorted(glob.glob(os.path.join(repo, "**", "requirements*.txt"), recursive=True)):
-                steps.append([self.python, "-m", "pip", "install", "-q", "-r", req])
+                # NOT quiet: pip only prints "The conflict is caused by: X depends on Y>=N" at normal
+                # verbosity, and the dependency negotiator needs exactly those lines (real run:
+                # flask-coupgrade failed because -q hid them). --progress-bar off keeps logs small.
+                steps.append([self.python, "-m", "pip", "install", "--progress-bar", "off", "-r", req])
             if any(os.path.exists(os.path.join(repo, f)) for f in ("pyproject.toml", "setup.py")):
                 steps.append([self.python, "-m", "pip", "install", "-q", "--no-deps", "-e", "."])
         for cmd in steps:
@@ -84,7 +87,7 @@ class Verifier:
             code, out = self.run(cmd, repo, remaining)
             logs.append(out)
             if code != 0:
-                return False, "\n".join(logs)
+                return False, out  # the failing step's own output, so the conflict report isn't truncated away
         return True, "\n".join(logs)
 
     def verify(self, repo: str, label: str = "verify") -> VerifyResult:
@@ -94,7 +97,7 @@ class Verifier:
             try:
                 ok, log = self._install(repo, deadline)
                 if not ok:
-                    r = VerifyResult(outcome=TestOutcome.INSTALL_ERROR, log_tail=log[-4000:],
+                    r = VerifyResult(outcome=TestOutcome.INSTALL_ERROR, log_tail=log[-6000:],
                                      duration_s=time.time() - t0)
                     res.update(outcome=r.outcome.value)
                     return r
