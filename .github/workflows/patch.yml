@@ -12,6 +12,10 @@ on:
         description: "Branch or tag (blank = default branch)"
         required: false
         default: ""
+      open_pr:
+        description: "Open a pull request when the fix is verified"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -55,6 +59,21 @@ jobs:
           echo "exit=$?" >> "$GITHUB_OUTPUT"
           cat runs/*/report.md >> "$GITHUB_STEP_SUMMARY"
 
+      # Separate step: the token exists ONLY here, never while untrusted target code runs.
+      - name: Open pull request
+        if: ${{ inputs.open_pr && steps.run.outputs.exit == '0' }}
+        env:
+          PW_GITHUB_TOKEN: ${{ secrets.PW_GITHUB_TOKEN }}
+          PW_RUNS_DIR: runs
+        run: |
+          python -m patchwright publish "gh-${{ github.run_id }}" --target "${{ github.event.inputs.target }}" | tee publish.out
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          r = json.loads(open("publish.out").read().strip().splitlines()[-1])
+          print("\n### Pull request\n")
+          print(f"**[{r['url']}]({r['url']})** ({r['action']})" if r.get("url") else f"Not opened: {r.get('reason')}")
+          PY
+
       - name: Upload trace, checkpoint and report
         if: always()
         uses: actions/upload-artifact@v6
@@ -65,3 +84,4 @@ jobs:
             runs/*/state.json
             runs/*/report.md
             runs/*/summary.json
+            runs/*/publish.json

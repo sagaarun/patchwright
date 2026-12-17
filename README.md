@@ -60,6 +60,13 @@ python -m patchwright run path/to/python/repo
 
 To run it on GitHub, add the keys as repository secrets, then go to **Actions → patchwright → Run workflow** and enter `owner/repo`.
 
+### Automatic pull requests
+
+Add a GitHub token as the repository secret `PW_GITHUB_TOKEN` (a classic token with the `public_repo` scope).
+Verified fixes are then opened as PRs, with the report as the PR description. Running again updates the same PR. If the
+token can't push to the target, Patchwright forks it and opens a PR from the fork. The token exists only in the publish
+step, never while the target's code runs, and only files already in the repo are committed.
+
 Outputs go to `runs/<id>/`: `report.md` (PR body), `trace.jsonl`, `state.json` and `summary.json`.
 
 ## Configuration

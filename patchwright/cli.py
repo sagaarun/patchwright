@@ -50,6 +50,23 @@ def finish(state: RunState, store: CheckpointStore) -> int:
     return 0 if state.status in ("fixed", "clean", "fixed_unverified") else 1
 
 
+def _publish(run_id: str, target: str, store: CheckpointStore) -> int:
+    from .publish import GitHub, PublishError, publish
+    state = store.load(run_id)
+    token = os.environ.get("PW_GITHUB_TOKEN")
+    if state is None or not token:
+        print("missing checkpoint or PW_GITHUB_TOKEN", file=sys.stderr)
+        return 2
+    try:
+        res = publish(state.repo_path, target, state, GitHub(token))
+    except PublishError as e:
+        res = {"action": "error", "reason": str(e)}
+    with open(os.path.join(store.run_dir(run_id), "publish.json"), "w", encoding="utf-8") as f:
+        json.dump(res, f, indent=2)
+    print(json.dumps(res))
+    return 0 if res["action"] in ("created", "updated", "skipped") else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="patchwright")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -58,10 +75,15 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--run-id", default=None)
     rs = sub.add_parser("resume")
     rs.add_argument("run_id")
+    pb = sub.add_parser("publish", help="open/update a PR for a finished run (needs PW_GITHUB_TOKEN)")
+    pb.add_argument("run_id")
+    pb.add_argument("--target", required=True, help="owner/name of the repository")
     a = ap.parse_args(argv)
 
     cfg = Settings()
     store = CheckpointStore(cfg.runs_dir)
+    if a.cmd == "publish":
+        return _publish(a.run_id, a.target, store)
     if a.cmd == "resume":
         state = store.load(a.run_id)
         if state is None:

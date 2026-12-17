@@ -16,6 +16,15 @@ _SECRET = re.compile(
     r"|sk-[A-Za-z0-9]{20,}|gsk_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)"
 )
 _DANGEROUS = re.compile(r"\b(os\.system|subprocess\.|eval\(|exec\(|__import__\(|shutil\.rmtree)")
+# Security regressions: a "fix" that makes tests pass by re-opening a hole is rejected.
+_INSECURE = {
+    "unsafe YAML loader": re.compile(r"yaml\.(unsafe_load|full_load)\b|Loader\s*=\s*yaml\.(Unsafe|Full)?Loader\b"),
+    "TLS verification disabled": re.compile(r"verify\s*=\s*False"),
+    "shell=True": re.compile(r"shell\s*=\s*True"),
+    "pickle deserialisation": re.compile(r"\bpickle\.loads?\("),
+    "Jinja autoescape disabled": re.compile(r"autoescape\s*=\s*False"),
+    "debug mode enabled": re.compile(r"debug\s*=\s*True"),
+}
 
 
 class GuardrailViolation(Exception):
@@ -54,6 +63,9 @@ def check_edits(repo: str, edits: list[Edit], g: Guardrails) -> None:
             raise GuardrailViolation(f"secret-like token in edit to {rel}")
         if _DANGEROUS.search(e.replace) and not _DANGEROUS.search(e.search):
             raise GuardrailViolation(f"edit introduces dangerous call in {rel}")
+        for label, pat in _INSECURE.items():
+            if pat.search(e.replace) and not pat.search(e.search):
+                raise GuardrailViolation(f"security regression ({label}) introduced in {rel}")
         changed += max(e.search.count("\n"), e.replace.count("\n")) + 1
     if changed > g.max_changed_lines:
         raise GuardrailViolation(f"diff too large ({changed} lines > {g.max_changed_lines})")

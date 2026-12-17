@@ -63,10 +63,20 @@ def test_is_test_path(path, expected):
     (Edit(path="app.py", search="nope", replace="y"), "exactly once"),
     (Edit(path="app.py", search="fakelib.fetch(url)", replace='"ghp_' + "a" * 36 + '"'), "secret"),
     (Edit(path="app.py", search="fakelib.fetch(url)", replace="os.system('rm -rf /')"), "dangerous"),
+    (Edit(path="app.py", search="fakelib.fetch(url)", replace="yaml.load(url, Loader=yaml.UnsafeLoader)"),
+     "unsafe YAML"),
+    (Edit(path="app.py", search="fakelib.fetch(url)", replace="yaml.load(url, Loader=yaml.Loader)"), "unsafe YAML"),
+    (Edit(path="app.py", search="fakelib.fetch(url)", replace="requests.get(url, verify=False)"), "TLS"),
 ])
 def test_guardrails_block(repo, edit, why):
     with pytest.raises(GuardrailViolation, match=why):
         apply_edits(repo, [edit], Guardrails())
+
+
+def test_guardrails_allow_the_safe_yaml_fix(repo):
+    # exactly what the Fixer produced in real run gh-49973286570 (adapted to the fixture file)
+    apply_edits(repo, [Edit(path="app.py", search="fakelib.fetch(url)",
+                            replace="yaml.load(url, Loader=yaml.SafeLoader)")], Guardrails())
 
 
 def test_guardrails_are_all_or_nothing(repo):
