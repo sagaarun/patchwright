@@ -57,6 +57,20 @@ def render_report(s: RunState, diff: str = "") -> str:
         pre = len(a.failed) - len(a.new_failures(b))
         if pre:
             lines += [f"_{pre} test(s) were already failing before any change and are not attributed to this PR._", ""]
+    if s.proofs:
+        lines += ["### Exploit proof (differential verification)",
+                  "_An LLM-written security test is kept only if it **fails on the vulnerable version** with an "
+                  "assertion and **passes on the fixed version**, both run in the sandbox._", "",
+                  "| Package | Advisory | Result | Evidence |", "|---|---|---|---|"]
+        for p in s.proofs:
+            if p.status == "proven":
+                ev = (f"fails on {p.old_version}: `{p.old_failure[:120]}` · passes on {p.new_version} · "
+                      f"added as `{p.test_path}`")
+                lines.append(f"| {p.package} | {p.advisory or '-'} | ✅ proven | {ev} |")
+            else:
+                label = "⏭ skipped" if p.status == "skipped" else "➖ not proven"
+                lines.append(f"| {p.package} | {p.advisory or '-'} | {label} | {p.reason[:160]} |")
+        lines.append("")
     if s.applied_edits:
         lines += [f"### Code adaptations ({len(s.applied_edits)} edit(s) by the Fixer agent, all guardrail-checked)", ""]
     if s.error:

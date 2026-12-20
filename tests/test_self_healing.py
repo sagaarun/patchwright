@@ -87,8 +87,9 @@ def test_rank_gemini_models_prefers_stable_flash():
               {"name": "models/gemini-3.1-flash-lite", "supportedGenerationMethods": gen},
               {"name": "models/gemini-2.5-flash-image", "supportedGenerationMethods": gen},
               {"name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"]}]
+    models.append({"name": "models/gemini-4-argon", "supportedGenerationMethods": gen})  # seen in a real run
     assert rank_gemini_models(models) == ["gemini-2.5-flash", "gemini-3.1-flash-preview",
-                                          "gemini-3.1-flash-lite", "gemini-2.5-pro"]
+                                          "gemini-3.1-flash-lite", "gemini-2.5-pro", "gemini-4-argon"]
 
 
 def test_total_llm_outage_waits_then_recovers(tmp_path):

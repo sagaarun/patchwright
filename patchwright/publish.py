@@ -116,6 +116,8 @@ def publish(repo_dir: str, target: str, state: RunState, gh: GitHub, git: GitRun
 
     git(["checkout", "-B", branch], repo_dir)
     git(["add", "-u"], repo_dir)
+    for f in state.added_files:  # proven exploit tests: new files we created and verified ourselves
+        git(["add", "--", f], repo_dir)
     git(["-c", "user.name=patchwright[bot]", "-c", "user.email=patchwright-bot@users.noreply.github.com",
          "commit", "-m", pr_title(state), "-m", f"Automated by Patchwright run {state.run_id}"], repo_dir)
     git(["-c", _auth_header(gh.token), "push", "--force", f"https://github.com/{push_repo}.git",

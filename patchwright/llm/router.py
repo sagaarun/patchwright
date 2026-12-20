@@ -112,7 +112,7 @@ def extract_json(text: str) -> str:
 
 class Router:
     def __init__(self, providers: list[Provider], tracer: Tracer | None = None, max_calls: int = 12,
-                 max_retries: int = 2, timeout_s: float = 60.0,
+                 max_retries: int = 2, timeout_s: float = 30.0,
                  sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic):
         self.providers = providers
         self.tracer = tracer or NullTracer()
@@ -161,9 +161,16 @@ class Router:
                 # as long as it asked, or an hour if its daily quota is gone.
                 if e.status == 429 and self._has_alternative(p):
                     text = str(e).lower().replace("_", "").replace(" ", "")
-                    cool = 3600.0 if "perday" in text else float(e.retry_after or 60)
+                    # daily cap or no free quota at all (real Gemini text: "You exceeded your current quota,
+                    # please check your plan and billing details") -> bench for an hour, not a minute
+                    exhausted = any(k in text for k in ("perday", "currentquota", "billing", "limit:0"))
+                    cool = 3600.0 if exhausted else float(e.retry_after or 60)
                     self.breakers[p.name].trip(cool)
                     self.tracer.event("llm.rate_limited_failover", provider=p.name, cooldown_s=cool)
+                    raise
+                if e.status is None and self._has_alternative(p):  # network error / read timeout
+                    self.breakers[p.name].trip(120.0)
+                    self.tracer.event("llm.timeout_failover", provider=p.name, cooldown_s=120.0)
                     raise
                 self.breakers[p.name].failure()
                 if attempt == self.max_retries or not self.breakers[p.name].allow():

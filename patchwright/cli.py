@@ -41,7 +41,8 @@ def finish(state: RunState, store: CheckpointStore) -> int:
     summary = {
         "run_id": state.run_id, "status": state.status, "repo": os.path.basename(state.repo_path.rstrip("/")),
         "vulns": len(state.vulnerabilities), "upgrades": [u.model_dump() for u in state.upgrades],
-        "fix_attempts": state.fix_attempts, "edits": len(state.applied_edits), "escalations": state.escalations, "llm_calls": state.llm_calls,
+        "fix_attempts": state.fix_attempts, "edits": len(state.applied_edits),
+        "proofs": [{"package": p.package, "status": p.status, "advisory": p.advisory} for p in state.proofs], "escalations": state.escalations, "llm_calls": state.llm_calls,
         "duration_s": round(time.time() - state.started_at, 1), "error": state.error, "path": state.history,
     }
     with open(os.path.join(rd, "summary.json"), "w", encoding="utf-8") as f:

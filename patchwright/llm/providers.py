@@ -73,7 +73,9 @@ def rank_openai_models(ids: list[str]) -> list[str]:
 
 
 def rank_gemini_models(models: list[dict]) -> list[str]:
-    """Flash-class first (best free-tier limits), newest stable before preview, lite as fallback."""
+    """Known Flash family first (best free-tier limits), newest stable before preview, lite as fallback.
+    Unrecognised families (codename/experimental models, e.g. 'gemini-4-argon' seen in a real run) go last:
+    a high version number alone is no evidence a model is usable on the free tier."""
     out = []
     for m in models:
         name = m.get("name", "").removeprefix("models/")
@@ -82,9 +84,9 @@ def rank_gemini_models(models: list[dict]) -> list[str]:
         if "gemini" not in name or _NON_CHAT.search(name) or "thinking" in name:
             continue
         ver = re.search(r"gemini-(\d+(?:\.\d+)?)", name)
+        family = 0 if "flash" in name and "lite" not in name else 1 if "lite" in name else 2 if "pro" in name else 3
         out.append((
-            "pro" in name,                                  # free-tier pro limits are tiny: last
-            "lite" in name,                                 # lite: weaker, but great fallback
+            family,
             ("preview" in name or "exp" in name),
             -(float(ver.group(1)) if ver else 0.0),
             name,
@@ -211,20 +213,23 @@ class Gemini(_SelfHealing):
 
 
 def providers_from_env() -> list[Provider]:
-    """Priority order = list order. Model env vars are optional starting points, not requirements."""
-    out: list[Provider] = []
+    """Priority order comes from PW_PROVIDER_ORDER (default: groq first). In real runs Groq's free tier answered
+    ~0.9s at 88-100% success while Gemini's free quota was exhausted; the router fails over either way."""
+    made: dict[str, Provider] = {}
     if k := os.environ.get("GEMINI_API_KEY"):
-        out.append(Gemini(name="gemini", model=os.environ.get("PW_GEMINI_MODEL", "gemini-flash-latest"),
-                          rpm=int(os.environ.get("PW_GEMINI_RPM", 10)), api_key=k))
+        made["gemini"] = Gemini(name="gemini", model=os.environ.get("PW_GEMINI_MODEL", "gemini-flash-latest"),
+                                rpm=int(os.environ.get("PW_GEMINI_RPM", 10)), api_key=k)
     if k := os.environ.get("GROQ_API_KEY"):
-        out.append(OpenAICompatible(name="groq", model=os.environ.get("PW_GROQ_MODEL", "openai/gpt-oss-120b"),
-                                    rpm=int(os.environ.get("PW_GROQ_RPM", 30)),
-                                    base_url="https://api.groq.com/openai/v1", api_key=k))
+        made["groq"] = OpenAICompatible(name="groq", model=os.environ.get("PW_GROQ_MODEL", "openai/gpt-oss-120b"),
+                                        rpm=int(os.environ.get("PW_GROQ_RPM", 30)),
+                                        base_url="https://api.groq.com/openai/v1", api_key=k)
     if k := os.environ.get("OPENROUTER_API_KEY"):
-        out.append(OpenAICompatible(name="openrouter", model=os.environ.get("PW_OPENROUTER_MODEL", "openrouter/free"),
-                                    rpm=int(os.environ.get("PW_OPENROUTER_RPM", 20)),
-                                    base_url="https://openrouter.ai/api/v1", api_key=k, json_mode=False))
+        made["openrouter"] = OpenAICompatible(name="openrouter",
+                                              model=os.environ.get("PW_OPENROUTER_MODEL", "openrouter/free"),
+                                              rpm=int(os.environ.get("PW_OPENROUTER_RPM", 20)),
+                                              base_url="https://openrouter.ai/api/v1", api_key=k, json_mode=False)
     if base := os.environ.get("OLLAMA_BASE_URL"):  # e.g. http://localhost:11434/v1
-        out.append(OpenAICompatible(name="ollama", model=os.environ.get("PW_OLLAMA_MODEL", "qwen2.5-coder:7b"),
-                                    rpm=1000, base_url=base, api_key="ollama", json_mode=False))
-    return out
+        made["ollama"] = OpenAICompatible(name="ollama", model=os.environ.get("PW_OLLAMA_MODEL", "qwen2.5-coder:7b"),
+                                          rpm=1000, base_url=base, api_key="ollama", json_mode=False)
+    order = [x.strip() for x in os.environ.get("PW_PROVIDER_ORDER", "groq,gemini,openrouter,ollama").split(",")]
+    return [made[n] for n in order if n in made] + [p for n, p in made.items() if n not in order]

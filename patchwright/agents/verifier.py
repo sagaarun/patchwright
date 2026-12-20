@@ -90,6 +90,37 @@ class Verifier:
                 return False, out  # the failing step's own output, so the conflict report isn't truncated away
         return True, "\n".join(logs)
 
+    # ---- operations used by the Prover for differential verification ---------------------------
+    def pin(self, repo: str, package: str, version: str) -> tuple[bool, str]:
+        """Install exactly package==version into the run's venv (never into the host interpreter)."""
+        if not self.use_venv:
+            return False, "pinning requires an isolated venv"
+        try:
+            code, out = self.run([self.python, "-m", "pip", "install", "--progress-bar", "off",
+                                  f"{package}=={version}"], repo, self.timeout_s)
+        except subprocess.TimeoutExpired:
+            return False, "timeout"
+        return code == 0, out[-3000:]
+
+    def run_test_file(self, repo: str, rel_path: str, label: str = "proof") -> VerifyResult:
+        with self.tracer.span(f"agent.verifier.{label}") as res:
+            t0 = time.time()
+            junit = os.path.join(tempfile.mkdtemp(prefix="pw-junit-"), "junit.xml")
+            try:
+                code, out = self.run([self.python, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                                      f"--junitxml={junit}", rel_path], repo, min(self.timeout_s, 120))
+            except subprocess.TimeoutExpired:
+                res.update(outcome="timeout")
+                return VerifyResult(outcome=TestOutcome.TIMEOUT, duration_s=time.time() - t0)
+            if not os.path.exists(junit) or code == 5:
+                res.update(outcome="no_tests")
+                return VerifyResult(outcome=TestOutcome.NO_TESTS, log_tail=out[-2000:], duration_s=time.time() - t0)
+            failed, passed = parse_junit(junit)
+            r = VerifyResult(outcome=TestOutcome.TEST_FAILURE if failed else TestOutcome.PASSED, failed=failed,
+                             passed_count=passed, log_tail=out[-2000:], duration_s=time.time() - t0)
+            res.update(outcome=r.outcome.value, passed=passed, failed=len(failed))
+            return r
+
     def verify(self, repo: str, label: str = "verify") -> VerifyResult:
         with self.tracer.span(f"agent.verifier.{label}") as res:
             t0 = time.time()

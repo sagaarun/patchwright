@@ -79,6 +79,7 @@ class OSVClient:
                 out.append(Vulnerability(
                     id=vid, package=dep.name, current_version=dep.version,
                     summary=detail.get("summary", "")[:300],
+                    details=(detail.get("details") or "")[:2500],
                     fixed_versions=_fixed_versions(detail, dep.name),
                     aliases=detail.get("aliases", []),
                     affected_versions=_affected_versions(detail, dep.name),

@@ -45,7 +45,7 @@ def verdict(kind: str, s: dict | None) -> str:
 def render(cases: list[dict], results: dict[str, dict]) -> tuple[str, dict]:
     icon = {"correct": "✅", "wrong": "❌", "unsafe": "🚨", "missing": "⚪"}
     rows, counts = [], {"correct": 0, "wrong": 0, "unsafe": 0, "missing": 0}
-    fixer_used = llm = 0
+    fixer_used = llm = proven = provable = 0
     durations = []
     for c in cases:
         s = results.get(c["name"])
@@ -54,24 +54,31 @@ def render(cases: list[dict], results: dict[str, dict]) -> tuple[str, dict]:
         if s:
             ups = ", ".join(f"{u['package']} {u['from_version']}→{u['to_version']}" for u in s.get("upgrades", []))
             fixer_used += 1 if s.get("edits", 0) else 0
+            pr = s.get("proofs", [])
+            if s.get("status") == "fixed":
+                provable += 1
+                proven += 1 if any(p["status"] == "proven" for p in pr) else 0
+            proof_cell = "✅" if any(p["status"] == "proven" for p in pr) else ("➖" if pr else "-")
             llm += s.get("llm_calls", 0)
             durations.append(s.get("duration_s", 0))
             rows.append(f"| {icon[v]} | `{c['name']}` | {c['kind']} | {s['status']} | {ups or '-'} | "
-                        f"{s.get('edits', 0)} | {s.get('escalations', 0)} | {s.get('llm_calls', 0)} | "
+                        f"{s.get('edits', 0)} | {proof_cell} | {s.get('escalations', 0)} | {s.get('llm_calls', 0)} | "
                         f"{s.get('duration_s', 0):.0f}s |")
         else:
-            rows.append(f"| {icon[v]} | `{c['name']}` | {c['kind']} | no result | - | - | - | - | - |")
+            rows.append(f"| {icon[v]} | `{c['name']}` | {c['kind']} | no result | - | - | - | - | - | - |")
     n = len(cases)
     med = sorted(durations)[len(durations) // 2] if durations else 0
-    stats = {"cases": n, **counts, "fixer_used": fixer_used, "llm_calls": llm, "median_duration_s": med}
+    stats = {"cases": n, **counts, "fixer_used": fixer_used, "llm_calls": llm, "median_duration_s": med,
+             "exploit_proven": proven, "verified_fixes": provable}
     md = [
         "## Patchwright benchmark results",
         "",
         f"**{counts['correct']}/{n} correct behaviour** · **{counts['unsafe']} unsafe outcomes** · "
+        f"**{proven}/{provable} verified fixes exploit-proven** · "
         f"Fixer agent rewrote code in {fixer_used} case(s) · {llm} LLM calls total · median {med:.0f}s per repo",
         "",
-        "| | Case | Kind | Status | Upgrades | Code edits | Escalations | LLM calls | Time |",
-        "|---|---|---|---|---|---|---|---|---|",
+        "| | Case | Kind | Status | Upgrades | Code edits | Exploit proof | Escalations | LLM calls | Time |",
+        "|---|---|---|---|---|---|---|---|---|---|",
         *rows,
         "",
         "✅ correct behaviour · ❌ wrong · 🚨 unsafe (claimed a verified fix when verification was impossible) · "

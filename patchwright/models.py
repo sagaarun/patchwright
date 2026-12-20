@@ -19,6 +19,7 @@ class Vulnerability(BaseModel):
     package: str
     current_version: str
     summary: str = ""
+    details: str = ""
     fixed_versions: list[str] = Field(default_factory=list)
     aliases: list[str] = Field(default_factory=list)
     affected_versions: list[str] = Field(default_factory=list)  # explicit list from OSV, if given
@@ -74,6 +75,25 @@ class FixProposal(BaseModel):
     give_up: bool = False
 
 
+class ExploitTest(BaseModel):
+    feasible: bool = Field(description="false if this vulnerability cannot be shown by a small offline unit test")
+    advisory: str = Field(default="", description="the advisory/CVE id this test targets")
+    rationale: str = Field(description="what vulnerable behaviour the test checks, and why it differs between versions")
+    test_code: str = Field(default="", description="a complete pytest file")
+
+
+class Proof(BaseModel):
+    package: str
+    old_version: str
+    new_version: str
+    status: str                      # proven | not_proven | skipped
+    advisory: str = ""
+    test_path: str = ""
+    old_failure: str = ""            # the assertion message seen on the vulnerable version
+    reason: str = ""
+    attempts: int = 0
+
+
 class Node(str, Enum):
     SCAN = "scan"
     PLAN = "plan"
@@ -82,6 +102,7 @@ class Node(str, Enum):
     VERIFY = "verify"
     FIX = "fix"
     ESCALATE = "escalate"
+    PROVE = "prove"
     REPORT = "report"
     DONE = "done"
     FAILED = "failed"
@@ -104,7 +125,9 @@ class RunState(BaseModel):
     fix_feedback: str = ""
     unfixable: list[str] = Field(default_factory=list)
     status: str = "running"  # running | fixed | fixed_unverified | partial | failed | clean
-    history: list[str] = Field(default_factory=list)  # node transitions, for the trace viewer
+    history: list[str] = Field(default_factory=list)
+    proofs: list[Proof] = Field(default_factory=list)
+    added_files: list[str] = Field(default_factory=list)  # new files the PR must include (proof tests)  # node transitions, for the trace viewer
     llm_calls: int = 0
     llm_tokens: int = 0
     started_at: float = 0.0

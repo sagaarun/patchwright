@@ -97,3 +97,28 @@ def test_daily_quota_benches_provider_for_an_hour():
     r.structured(Out, "s", "u")
     clock.t += 600
     assert not r.breakers["gemini"].allow()
+
+
+def test_no_free_quota_message_benches_for_an_hour():
+    msg = ('gemini HTTP 429: {"error": {"code": 429, "message": "You exceeded your current quota, please check your '
+           'plan and billing details."}}')   # verbatim shape from benchmark run 50076563509
+    r, clock = mk([ScriptedProvider("gemini", [ProviderError(msg, 429, retryable=True)]),
+                   ScriptedProvider("groq", ['{"answer": 1}'])])
+    r.structured(Out, "s", "u")
+    clock.t += 600
+    assert not r.breakers["gemini"].allow()
+
+
+def test_read_timeout_fails_over_instead_of_retrying_slow_provider():
+    slow = ScriptedProvider("gemini", [ProviderError("gemini network: Read timed out", None, retryable=True)] * 3)
+    r, _ = mk([slow, ScriptedProvider("groq", ['{"answer": 2}'])])
+    assert r.structured(Out, "s", "u").answer == 2 and slow.calls == 1
+
+
+def test_provider_order_defaults_to_groq_first(monkeypatch):
+    from patchwright.llm.providers import providers_from_env
+    monkeypatch.setenv("GEMINI_API_KEY", "g"); monkeypatch.setenv("GROQ_API_KEY", "q")
+    monkeypatch.delenv("PW_PROVIDER_ORDER", raising=False)
+    assert [p.name for p in providers_from_env()] == ["groq", "gemini"]
+    monkeypatch.setenv("PW_PROVIDER_ORDER", "gemini,groq")
+    assert [p.name for p in providers_from_env()] == ["gemini", "groq"]

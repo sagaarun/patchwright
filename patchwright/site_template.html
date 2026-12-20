@@ -27,7 +27,7 @@
   .tagline { color: var(--muted); max-width: 640px; margin: 8px 0 0; }
   .links a { font-family: var(--mono); font-size: 13px; margin-left: 16px; }
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 44px 0 14px; }
-  .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-top: 28px; }
+  .kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; margin-top: 28px; }
   .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
   .kpi b { display: block; font: 600 30px/1.1 var(--sans); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
   .kpi small { color: var(--muted); font-size: 13px; }
@@ -147,7 +147,7 @@
   <h2>Benchmark cases</h2>
   <div class="filters" id="filters"></div>
   <div class="panel"><table><thead><tr><th></th><th>Case</th><th>Kind</th><th>Outcome</th><th>Upgrades</th>
-    <th class="num">Edits</th><th class="num">Escal.</th><th class="num">LLM</th><th class="num">Time</th></tr></thead>
+    <th class="num">Edits</th><th>Proof</th><th class="num">Escal.</th><th class="num">LLM</th><th class="num">Time</th></tr></thead>
     <tbody id="cases"></tbody></table></div>
 
   <div class="panel detail" id="detail"></div>
@@ -189,6 +189,7 @@
   const kpis = [
     [S.correct + "/" + S.cases, "correct behaviour", S.correct === S.cases],
     [String(S.unsafe), "unsafe outcomes", S.unsafe === 0],
+    [(S.exploit_proven ?? 0) + "/" + (S.verified_fixes ?? 0), "fixes proven by exploit test", false],
     [String(S.fixer_used), "code repairs by Fixer agent", false],
     [String(S.llm_calls), "LLM calls, whole benchmark", false],
     [fmtS(S.median_duration_s * 1000), "median time per repo", false],
@@ -230,7 +231,10 @@
         el("td", {}, el("span", { class: "pill" }, c.kind)),
         el("td", { class: "mono" }, s.status || "no result"),
         el("td", { class: "mono", style: "max-width:330px" }, ups),
-        el("td", { class: "num" }, s.edits ?? "–"), el("td", { class: "num" }, s.escalations ?? "–"),
+        el("td", { class: "num" }, s.edits ?? "–"),
+        el("td", { title: (s.proofs || []).map(p => p.package + ": " + p.status).join(", ") },
+          (s.proofs || []).some(p => p.status === "proven") ? "✓ proven" : ((s.proofs || []).length ? "–" : "")),
+        el("td", { class: "num" }, s.escalations ?? "–"),
         el("td", { class: "num" }, s.llm_calls ?? "–"),
         el("td", { class: "num" }, s.duration_s != null ? fmtS(s.duration_s * 1000) : "–"));
       tr.onclick = () => { selected = c.name; drawTable(); drawDetail(c); };
@@ -244,7 +248,8 @@
     if (s.status === "error" || s.status === "unfinished") return "c-err";
     if (s.name.startsWith("node.")) return "c-node";
     if (s.name.startsWith("agent.verifier")) return "c-verify";
-    if (s.name.startsWith("agent.fixer") || s.name.startsWith("llm")) return "c-llm";
+    if (s.name.startsWith("agent.fixer") || s.name.startsWith("agent.prover") || s.name.startsWith("llm")) return "c-llm";
+    if (s.name.startsWith("agent.verifier.proof")) return "c-verify";
     return "c-det";
   }
   function evClass(e) {
@@ -252,6 +257,7 @@
     if (e.name === "llm.call") return e.attrs.ok === "true" || e.attrs.ok === true ? "llm" : "bad";
     if (e.name.startsWith("llm.")) return "llm";
     if (e.name === "run.end" || e.name === "coupgrade") return "good";
+    if (e.name === "prover.differential") return e.attrs.verdict === "proven" ? "good" : "bad";
     return "";
   }
   function attrsText(a) {

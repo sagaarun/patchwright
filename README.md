@@ -2,7 +2,8 @@
 
 **An autonomous multi-agent system that patches vulnerable Python dependencies, repairs the code the
 upgrade breaks, and does not count a fix as done until the project's own tests pass in a sandbox. It then
-opens the pull request itself.**
+*proves* the vulnerability is gone with an exploit test that fails on the old version and passes on the
+new one, and opens the pull request itself.**
 
 Dependabot bumps a version and leaves you to deal with the red CI. Patchwright handles that part too, and it
 refuses, honestly, when a fix can't be verified.
@@ -14,7 +15,7 @@ refuses, honestly, when a fix can't be verified.
 ## Architecture
 
 ```
-SCAN ──► PLAN ──► BASELINE ──► PATCH ──► VERIFY ──passed──► REPORT ──► PUBLISH (PR)
+SCAN ──► PLAN ──► BASELINE ──► PATCH ──► VERIFY ──passed──► PROVE ──► REPORT ──► PUBLISH (PR)
 OSV.dev   PyPI      tests before  pins       │  ▲
           wheels    any change               │  └──── edits ────┐
                                              │                  │
@@ -30,10 +31,27 @@ OSV.dev   PyPI      tests before  pins       │  ▲
 | Patcher | no | Rewrite pins in every requirements file |
 | Verifier | no | Isolated venv install and pytest with a hard timeout, parsed from JUnit XML. Runs a **baseline before any change** |
 | Fixer | **yes** | Adapt application code to the new library API, from failing tracebacks and referenced files only |
+| Prover | **yes** (gated) | Write a security regression test for the CVE, kept **only if** it fails by assertion on the vulnerable version and passes on the fixed one |
 | Publisher | no | Open or update a PR with the evidence report, forking the repo when it has no push access |
 | Orchestrator | no | Explicit, checkpointed state machine with budgets, failure routing and an honest final status |
 
-**Only the Fixer uses an LLM, and nothing the LLM says decides success.** The Verifier decides.
+**Only two agents use an LLM (Fixer and Prover), and nothing an LLM says decides success:** the Verifier
+decides whether the code works, and a two-version test run decides whether an exploit test is real.
+
+### Differential exploit verification (the Prover)
+
+Tests passing after an upgrade prove that *nothing broke*, not that *the vulnerability is gone*. Patching tools
+normally take the advisory's word for the second part. Patchwright checks it:
+
+1. The LLM writes a small offline test for the advisory, asserting the **safe** behaviour.
+2. The test must **pass on the fixed version**.
+3. The vulnerable version is temporarily reinstalled in the sandbox, and the test must **fail with an assertion**.
+   An `ImportError` or `AttributeError` doesn't count: that only shows an API changed, not that the bug was detected.
+4. The fixed version is restored, and the proven test ships in the PR as a permanent regression guard.
+
+A test that passes on both versions is rejected as useless and fed back to the model. Tests are guardrailed (offline,
+no subprocesses or dangerous calls even inside payload strings, size-capped). CVEs that can't be shown by a unit test
+(timing, network, DoS) are reported as *skipped*, never faked. Proof is additive: failing to prove never downgrades a verified fix.
 
 ### Why a hand-written state machine instead of an agent framework
 Every transition is explicit, unit-tested and checkpointed atomically, so a killed runner resumes exactly where
@@ -52,6 +70,9 @@ Each item below came from a real failure, and each has a test that replays it:
 | All providers down at once | Orchestrator waits and retries the same step (bounded), without spending a fix attempt |
 | Rate-limited provider retried 3× per fix | 429 with a healthy alternative leads to instant failover, and the provider is benched for its retry delay (or 1 h on daily quota) |
 | `pip -q` hid the conflict explanation, so dependency negotiation couldn't run | Install at normal verbosity and keep the failing step's full output |
+| Gemini key had no free quota ("check your plan and billing") but was benched for only 60s | Quota-exhaustion wording is recognised, and the provider is benched for an hour |
+| A Gemini call hung for 60s before timing out | 30s timeout, and a network error with a healthy alternative leads to instant failover |
+| Model discovery picked an experimental codename model over stable Flash | Rank by known model family first, unknown families last |
 
 Also:
 
@@ -112,6 +133,8 @@ Each run writes these files to `runs/<id>/`: `report.md` (the PR body), `trace.j
 | `PW_MAX_ESCALATIONS` | 4 | Co-upgrade / version-ladder rounds |
 | `PW_MAX_LLM_CALLS` | 20 | Hard LLM call budget per run |
 | `PW_LLM_OUTAGE_WAITS` / `_WAIT_S` | 2 / 60 | Bounded waits when every provider is down |
+| `PW_PROVE` / `PW_MAX_PROOFS` | 1 / 2 | Enable the Prover; packages to prove per run |
+| `PW_PROVIDER_ORDER` | groq,gemini,openrouter,ollama | LLM priority (all configured providers are fallbacks) |
 | `PW_MAX_WALL_S` | 1800 | Wall-clock budget per run |
 | `PW_TEST_TIMEOUT_S` | 600 | Install + test timeout |
 

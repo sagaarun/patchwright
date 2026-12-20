@@ -15,3 +15,13 @@ if int(__version__.split(".")[0]) < 2:
 else:
     def request(method, url):
         return f"{method} {url}"
+
+
+_MAJOR = int(__version__.split(".")[0])
+
+
+def is_safe_url(url):
+    """1.x: the advertised SSRF bug, every scheme is accepted. 2.x: only http(s)."""
+    if _MAJOR < 2:
+        return True
+    return url.startswith(("http://", "https://"))

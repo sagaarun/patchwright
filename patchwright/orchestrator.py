@@ -18,7 +18,7 @@ import subprocess
 import time
 from typing import Callable
 
-from .agents import fixer, patcher, planner, resolver, scanner
+from .agents import fixer, patcher, planner, prover, resolver, scanner
 from .agents.verifier import Verifier
 from .config import Settings
 from .llm.router import BudgetExceeded, LLMUnavailable, Router
@@ -43,7 +43,7 @@ class Orchestrator:
         self.handlers: dict[Node, Callable[[], Node]] = {
             Node.SCAN: self._scan, Node.PLAN: self._plan, Node.BASELINE: self._baseline,
             Node.PATCH: self._patch, Node.VERIFY: self._verify, Node.FIX: self._fix,
-            Node.ESCALATE: self._escalate, Node.REPORT: self._report,
+            Node.ESCALATE: self._escalate, Node.PROVE: self._prove, Node.REPORT: self._report,
         }
 
     # ---- driver -------------------------------------------------------------------------------
@@ -138,7 +138,8 @@ class Orchestrator:
                           preexisting=len(r.failed) - len(new))
         if not new:
             self.s.status = "fixed"
-            return Node.REPORT
+            wants_proof = self.cfg.prove and any(u.fixes for u in self.s.upgrades) and hasattr(self.verifier, "pin")
+            return Node.PROVE if wants_proof else Node.REPORT
         if self.s.fix_attempts >= self.cfg.budget.max_fix_attempts:
             return self._fail(f"{len(new)} test(s) still failing after {self.s.fix_attempts} fix attempts")
         return Node.FIX
@@ -214,6 +215,26 @@ class Orchestrator:
                               spec=c.spec)
             changed = True
         return changed
+
+    def _prove(self) -> Node:
+        """Additive evidence only: nothing in here may turn a verified fix into a failure."""
+        b = self.cfg.budget
+        done = {p.package for p in self.s.proofs}
+        targets = [u for u in self.s.upgrades if u.fixes and u.package not in done][: max(0, b.max_proofs - len(done))]
+        for u in targets:
+            vulns = [v for v in self.s.vulnerabilities if v.package == u.package]
+            try:
+                p = prover.prove(self.s.repo_path, self.router, self.verifier, u, vulns, self.tracer, b.proof_attempts)
+            except Exception as e:  # incl. budget exhaustion: record, never fail the run
+                self.tracer.event("prover.error", package=u.package, error=f"{type(e).__name__}: {e}"[:300])
+                from .models import Proof
+                p = Proof(package=u.package, old_version=u.from_version, new_version=u.to_version,
+                          status="skipped", reason=f"{type(e).__name__}: {str(e)[:200]}")
+            self.s.proofs.append(p)
+            if p.status == "proven" and p.test_path not in self.s.added_files:
+                self.s.added_files.append(p.test_path)
+            self.store.save(self.s)  # checkpoint between packages
+        return Node.REPORT
 
     def _report(self) -> Node:
         if self.s.status == "running":

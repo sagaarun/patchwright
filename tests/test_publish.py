@@ -110,3 +110,11 @@ def test_github_errors_are_explicit():
         raise AssertionError
     except PublishError as e:
         assert "403" in str(e)
+
+
+def test_proven_exploit_tests_are_committed():
+    st = state()
+    st.added_files = ["tests/test_security_pyyaml.py"]
+    git = FakeGit()
+    publish("/repo", "sagaarun/demo", st, FakeGH(), git)
+    assert ["add", "--", "tests/test_security_pyyaml.py"] in git.cmds
