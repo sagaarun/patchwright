@@ -16,12 +16,12 @@ def _env_int(key: str, default: int) -> int:
 class Budget:
     max_fix_attempts: int = field(default_factory=lambda: _env_int("PW_MAX_FIX_ATTEMPTS", 3))
     max_escalations: int = field(default_factory=lambda: _env_int("PW_MAX_ESCALATIONS", 4))
-    max_llm_calls: int = field(default_factory=lambda: _env_int("PW_MAX_LLM_CALLS", 20))
+    max_llm_calls: int = field(default_factory=lambda: _env_int("PW_MAX_LLM_CALLS", 24))
     llm_outage_waits: int = field(default_factory=lambda: _env_int("PW_LLM_OUTAGE_WAITS", 2))
     llm_outage_wait_s: int = field(default_factory=lambda: _env_int("PW_LLM_OUTAGE_WAIT_S", 60))
     max_wall_s: int = field(default_factory=lambda: _env_int("PW_MAX_WALL_S", 1800))
     max_proofs: int = field(default_factory=lambda: _env_int("PW_MAX_PROOFS", 2))
-    proof_attempts: int = field(default_factory=lambda: _env_int("PW_PROOF_ATTEMPTS", 2))
+    proof_attempts: int = field(default_factory=lambda: _env_int("PW_PROOF_ATTEMPTS", 3))
     test_timeout_s: int = field(default_factory=lambda: _env_int("PW_TEST_TIMEOUT_S", 600))
 
 

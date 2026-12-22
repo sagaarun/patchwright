@@ -111,3 +111,17 @@ def test_total_llm_outage_waits_then_recovers(tmp_path):
     s = orch.run()
     assert s.status == "fixed", s.error
     assert waits == [60] and s.llm_outage_waits == 1 and s.fix_attempts == 1
+
+
+def test_openrouter_discovery_only_considers_free_models(monkeypatch):
+    from patchwright.llm import providers as pv
+
+    class R:
+        status_code = 200
+        headers = {}
+        def json(self):
+            return {"data": [{"id": "meta-llama/llama-3.1-405b-instruct"}, {"id": "qwen/qwen3-32b:free"},
+                             {"id": "meta-llama/llama-3.3-70b-instruct:free"}]}
+    monkeypatch.setattr(pv.requests, "get", lambda *a, **k: R())
+    p = pv.OpenAICompatible(name="openrouter", model="x", rpm=20, base_url="https://openrouter.ai/api/v1", api_key="k")
+    assert p._list_models() == ["meta-llama/llama-3.3-70b-instruct:free", "qwen/qwen3-32b:free"]

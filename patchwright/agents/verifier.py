@@ -31,6 +31,19 @@ def default_runner(cmd: list[str], cwd: str, timeout: int) -> tuple[int, str]:
     return p.returncode, (p.stdout or "") + (p.stderr or "")
 
 
+# Proof tests are LLM-written: run them with networking disabled at the socket level, not just by policy.
+NO_NETWORK_BOOT = (
+    "import socket, sys\n"
+    "def _blocked(*a, **k):\n"
+    "    raise OSError('network access is disabled in the Patchwright proof sandbox')\n"
+    "socket.socket.connect = _blocked\n"
+    "socket.socket.connect_ex = _blocked\n"
+    "socket.create_connection = _blocked\n"
+    "import pytest\n"
+    "sys.exit(pytest.main(sys.argv[1:]))\n"
+)
+
+
 def parse_junit(path: str) -> tuple[list[FailedTest], int]:
     root = ET.parse(path).getroot()
     failed: list[FailedTest] = []
@@ -107,7 +120,7 @@ class Verifier:
             t0 = time.time()
             junit = os.path.join(tempfile.mkdtemp(prefix="pw-junit-"), "junit.xml")
             try:
-                code, out = self.run([self.python, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                code, out = self.run([self.python, "-c", NO_NETWORK_BOOT, "-q", "-p", "no:cacheprovider",
                                       f"--junitxml={junit}", rel_path], repo, min(self.timeout_s, 120))
             except subprocess.TimeoutExpired:
                 res.update(outcome="timeout")

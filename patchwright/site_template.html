@@ -233,7 +233,9 @@
         el("td", { class: "mono", style: "max-width:330px" }, ups),
         el("td", { class: "num" }, s.edits ?? "–"),
         el("td", { title: (s.proofs || []).map(p => p.package + ": " + p.status).join(", ") },
-          (s.proofs || []).some(p => p.status === "proven") ? "✓ proven" : ((s.proofs || []).length ? "–" : "")),
+          (s.proofs || []).some(p => p.status === "proven") ? "✓ proven"
+            : (s.proofs || []).some(p => p.status === "not_proven") ? "✗ not proven"
+            : (s.proofs || []).length ? "skipped" : ""),
         el("td", { class: "num" }, s.escalations ?? "–"),
         el("td", { class: "num" }, s.llm_calls ?? "–"),
         el("td", { class: "num" }, s.duration_s != null ? fmtS(s.duration_s * 1000) : "–"));

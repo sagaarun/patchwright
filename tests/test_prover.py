@@ -147,7 +147,7 @@ def test_end_to_end_fix_then_prove(tmp_path):
 
 def test_proof_failure_never_downgrades_a_verified_fix(tmp_path):
     shutil.copytree(FIXTURE, tmp_path / "repo")
-    cfg = Settings(budget=Budget(), runs_dir=str(tmp_path / "runs"), use_venv=False)
+    cfg = Settings(budget=Budget(proof_attempts=2), runs_dir=str(tmp_path / "runs"), use_venv=False)
     store = CheckpointStore(cfg.runs_dir)
     c = FakeClock()
     router = Router([ScriptedProvider("groq", [fix_json([GOOD]), exploit(USELESS_TEST), exploit(USELESS_TEST)])],
@@ -157,3 +157,42 @@ def test_proof_failure_never_downgrades_a_verified_fix(tmp_path):
                      FixtureVerifier(), FakeOSV(OSV_TABLE))
     s = o.run()
     assert s.status == "fixed" and s.proofs[0].status == "not_proven" and s.added_files == []
+
+
+# ---- regressions from benchmark run 50582646604 -----------------------------------------------------
+from patchwright.llm.providers import ProviderError
+from patchwright.models import Vulnerability
+
+
+def test_prompt_is_deduplicated_and_bounded_django_413():
+    vulns = [Vulnerability(id=f"GHSA-{i}", package="django", current_version="3.2.0", summary="s" * 80,
+                           details="d" * 3000, aliases=[f"CVE-2024-{i}", f"PYSEC-{i}"]) for i in range(60)]
+    vulns += [Vulnerability(id="PYSEC-0", package="django", current_version="3.2.0", aliases=["CVE-2024-0"])]
+    chosen = prover.select_advisories(vulns)
+    assert len(chosen) == prover.MAX_ADVISORIES and len({c.id for c in chosen}) == len(chosen)
+    up = Upgrade(package="django", from_version="3.2.0", to_version="5.2.19", fixes=["x"])
+    assert len(prover.build_prompt(up, vulns, "f" * 5000)) <= prover.MAX_PROMPT_CHARS + 20
+
+
+def test_package_under_test_may_be_imported_even_if_network_capable():
+    code = "import requests\n\n\ndef test_x():\n    assert requests.utils.quote('a b') == 'a%20b'\n"
+    with pytest.raises(GuardrailViolation):
+        prover.check_test_code(code)                                   # generic policy
+    prover.check_test_code(code, allowed=prover._import_names("requests"))  # proving requests itself
+
+
+def test_proof_tests_run_with_network_disabled(repo):
+    path = os.path.join(repo, "tests", "test_net.py")
+    open(path, "w").write("import socket\n\n\ndef test_net():\n    socket.create_connection(('example.com', 80))\n")
+    r = FixtureVerifier().run_test_file(repo, os.path.join("tests", "test_net.py"))
+    assert r.outcome == Outcome.TEST_FAILURE
+    assert "network access is disabled" in (r.failed[0].message + r.failed[0].traceback)
+
+
+def test_prover_waits_out_rate_limits_instead_of_skipping(repo):
+    c = FakeClock()
+    limited = [ProviderError("groq HTTP 429: rate limit", 429, retryable=True)] * 3
+    router = Router([ScriptedProvider("groq", limited + [exploit(PROVEN_TEST)])], sleep=c.sleep, clock=c, max_retries=2)
+    p = prover.prove(repo, router, FixtureVerifier(), UP, [], wait_s=30)
+    assert p.status == "proven"
+    assert 30 in c.sleeps

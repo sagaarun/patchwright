@@ -51,7 +51,7 @@ class ProofEnv(Protocol):
     def run_test_file(self, repo: str, rel_path: str, label: str = "proof") -> VerifyResult: ...
 
 
-def check_test_code(code: str) -> None:
+def check_test_code(code: str, allowed: frozenset[str] = frozenset()) -> None:
     if len(code.splitlines()) > MAX_LINES:
         raise GuardrailViolation(f"proof test too long ({len(code.splitlines())} lines > {MAX_LINES})")
     try:
@@ -67,12 +67,19 @@ def check_test_code(code: str) -> None:
         elif isinstance(n, ast.ImportFrom) and n.module:
             names = [n.module]
         for name in names:
+            if name.split(".")[0] in allowed:
+                continue  # the package under test itself; network is still blocked at runtime
             if name in _FORBIDDEN_IMPORTS or name.split(".")[0] in _FORBIDDEN_IMPORTS - {"urllib"}:
                 raise GuardrailViolation(f"proof test may not import {name} (sandbox policy: offline, no processes)")
     for pat, label in ((_DANGEROUS, "dangerous call"), (_SECRET, "secret-like token"), (_FORBIDDEN_TEXT, "forbidden operation")):
         m = pat.search(code)
         if m:
             raise GuardrailViolation(f"proof test contains {label}: {m.group(0)!r}")
+
+
+def _import_names(package: str) -> frozenset[str]:
+    p = package.lower()
+    return frozenset({p, p.replace("-", "_")})
 
 
 def is_assertion_failure(r: VerifyResult) -> tuple[bool, str]:
@@ -92,20 +99,44 @@ def proof_path(repo: str, package: str) -> str:
     return os.path.join(folder, f"test_security_{safe}.py") if folder else f"test_security_{safe}.py"
 
 
+MAX_ADVISORIES = 5
+MAX_PROMPT_CHARS = 6000
+
+
+def select_advisories(vulns: list[Vulnerability]) -> list[Vulnerability]:
+    """One entry per real CVE (OSV lists the same bug as GHSA-/PYSEC-), most descriptive first, capped:
+    a real run sent all of Django 3.2.0's advisories and got HTTP 413 'request too large'."""
+    seen: set[str] = set()
+    out: list[Vulnerability] = []
+    for v in sorted(vulns, key=lambda v: (-len(v.details or v.summary), v.id)):
+        keys = {v.id, *v.aliases}
+        if keys & seen:
+            continue
+        seen |= keys
+        out.append(v)
+    return out[:MAX_ADVISORIES]
+
+
 def build_prompt(upgrade: Upgrade, vulns: list[Vulnerability], feedback: str) -> str:
+    chosen = select_advisories(vulns)
     parts = [f"Package: {upgrade.package}", f"Vulnerable version: {upgrade.from_version}",
-             f"Fixed version (now installed): {upgrade.to_version}", "", "## Advisories fixed by this upgrade"]
-    for v in vulns:
+             f"Fixed version (now installed): {upgrade.to_version}", "",
+             f"## Advisories fixed by this upgrade ({len(chosen)} of {len(vulns)} shown)"]
+    for v in chosen:
         cves = ", ".join(a for a in v.aliases if a.startswith("CVE-"))
-        parts.append(f"### {v.id} {cves}\n{v.summary}\n{v.details[:1500]}")
-    parts.append("\nPick the ONE advisory that is most clearly demonstrable with a unit test.")
+        parts.append(f"### {v.id} {cves}\n{v.summary}\n{(v.details or '')[:700]}")
+    parts.append("\nPick the ONE advisory that is most clearly demonstrable with a unit test. Only assert behaviour "
+                 "the advisory says the FIXED version has (e.g. the exception it raises or the value it rejects); "
+                 "if unsure what the fixed version does, prefer asserting that the vulnerable effect does NOT happen.")
     if feedback:
-        parts.append(f"\n## Your previous attempt was rejected\n{feedback}")
-    return "\n".join(parts)
+        parts.append(f"\n## Your previous attempt was rejected\n{feedback[:800]}")
+    text = "\n".join(parts)
+    return text if len(text) <= MAX_PROMPT_CHARS else text[:MAX_PROMPT_CHARS] + "\n[truncated]"
 
 
 def prove(repo: str, router: Router, env: ProofEnv, upgrade: Upgrade, vulns: list[Vulnerability],
-          tracer: Tracer | None = None, attempts: int = 2) -> Proof:
+          tracer: Tracer | None = None, attempts: int = 3, rate_limit_waits: int = 2,
+          wait_s: float = 30.0) -> Proof:
     tracer = tracer or NullTracer()
     rel = proof_path(repo, upgrade.package)
     full = os.path.join(repo, rel)
@@ -113,19 +144,31 @@ def prove(repo: str, router: Router, env: ProofEnv, upgrade: Upgrade, vulns: lis
                   status="not_proven")
     feedback = ""
     with tracer.span("agent.prover", package=upgrade.package) as res:
+        waits = 0
         for attempt in range(1, attempts + 1):
             proof.attempts = attempt
-            try:
-                t = router.structured(ExploitTest, SYSTEM, build_prompt(upgrade, vulns, feedback), purpose="prove")
-            except LLMUnavailable as e:
-                proof.status, proof.reason = "skipped", f"LLM unavailable: {str(e)[:200]}"
+            t = None
+            while t is None:
+                try:
+                    t = router.structured(ExploitTest, SYSTEM, build_prompt(upgrade, vulns, feedback), purpose="prove")
+                except LLMUnavailable as e:
+                    transient = "429" in str(e) or "rate" in str(e).lower() or "circuit open" in str(e)
+                    if transient and waits < rate_limit_waits and "budget" not in str(e).lower():
+                        waits += 1
+                        tracer.event("prover.rate_limit_wait", wait_s=wait_s, round=waits)
+                        router.sleep(wait_s)
+                        router.reset_breakers()
+                        continue
+                    proof.status, proof.reason = "skipped", f"LLM unavailable: {str(e)[:200]}"
+                    break
+            if t is None:
                 break
             proof.advisory = t.advisory
             if not t.feasible or not t.test_code.strip():
                 proof.status, proof.reason = "skipped", f"not demonstrable offline: {t.rationale[:300]}"
                 break
             try:
-                check_test_code(t.test_code)
+                check_test_code(t.test_code, allowed=_import_names(upgrade.package))
             except GuardrailViolation as e:
                 tracer.event("guardrail.blocked", agent="prover", reason=str(e))
                 feedback = f"Guardrail rejected the test: {e}"

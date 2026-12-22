@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 2   # all jobs share one free-tier Groq quota (real run: 429s at 4)
       matrix:
         case: ${{ fromJson(needs.matrix.outputs.cases) }}
     steps:

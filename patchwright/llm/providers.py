@@ -155,6 +155,8 @@ class OpenAICompatible(_SelfHealing):
                          headers={"Authorization": f"Bearer {self.api_key}"})
         _raise_for(r, self.name)
         ids = [m["id"] for m in r.json().get("data", []) if m.get("active", True)]
+        if "openrouter.ai" in self.base_url:  # $0 budget: never let discovery pick a paid model
+            ids = [i for i in ids if i.endswith(":free")]
         return rank_openai_models(ids)
 
     def _complete_with(self, model: str, system: str, user: str, timeout: float) -> tuple[str, int]:

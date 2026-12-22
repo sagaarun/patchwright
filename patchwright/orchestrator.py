@@ -224,7 +224,8 @@ class Orchestrator:
         for u in targets:
             vulns = [v for v in self.s.vulnerabilities if v.package == u.package]
             try:
-                p = prover.prove(self.s.repo_path, self.router, self.verifier, u, vulns, self.tracer, b.proof_attempts)
+                p = prover.prove(self.s.repo_path, self.router, self.verifier, u, vulns, self.tracer, b.proof_attempts,
+                                 wait_s=b.llm_outage_wait_s / 2)
             except Exception as e:  # incl. budget exhaustion: record, never fail the run
                 self.tracer.event("prover.error", package=u.package, error=f"{type(e).__name__}: {e}"[:300])
                 from .models import Proof
