@@ -41,6 +41,15 @@ def test_build_embeds_data_safely(tmp_path):
     data = build(str(tmp_path / "artifacts"), str(manifest), str(tmp_path / "site"), "https://github.com/o/r/actions/runs/1")
     html = (tmp_path / "site" / "index.html").read_text()
     assert data["stats"]["correct"] == 1
+    assert data["run_at"] == "1970-01-01 00:01 UTC"   # from the trace's own timestamps (ts=100.0), not build time
     assert "</script><script>alert(1)" not in html          # cannot break out of the data block
     assert html.count("</script>") == 2                      # only the template's own two closing tags
     assert '"run_url": "https://github.com/o/r/actions/runs/1"' in html
+
+
+def test_youtube_links_become_privacy_friendly_embeds():
+    from patchwright.site import youtube_embed
+    for url in ("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://youtu.be/dQw4w9WgXcQ?si=abc",
+                "https://www.youtube.com/watch?feature=share&v=dQw4w9WgXcQ"):
+        assert youtube_embed(url) == "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"
+    assert youtube_embed("") == "" and youtube_embed("https://vimeo.com/123") == ""

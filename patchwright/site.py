@@ -88,7 +88,15 @@ def provider_stats(all_events: list[dict]) -> dict:
     return out
 
 
-def build(artifacts_dir: str, manifest: str, out_dir: str, run_url: str = "") -> dict:
+def youtube_embed(url: str) -> str:
+    """Turn a YouTube watch/share link into a privacy-friendly embed URL ('' if it isn't one)."""
+    import re as _re
+    m = _re.search(r"(?:youtu\.be/|youtube\.com/(?:watch\?(?:.*&)?v=|embed/|shorts/))([A-Za-z0-9_-]{11})", url or "")
+    return f"https://www.youtube-nocookie.com/embed/{m.group(1)}" if m else ""
+
+
+def build(artifacts_dir: str, manifest: str, out_dir: str, run_url: str = "", video_url: str = "",
+          demo_pr_url: str = "") -> dict:
     with open(manifest, encoding="utf-8") as f:
         cases = json.load(f)
     results = load_results(artifacts_dir)
@@ -103,9 +111,15 @@ def build(artifacts_dir: str, manifest: str, out_dir: str, run_url: str = "") ->
         rp = os.path.join(d, "report.md")
         reports[rid] = open(rp, encoding="utf-8").read() if os.path.exists(rp) else ""
 
+    first_ts = min((e["ts"] for t in traces.values() for e in t if "ts" in e), default=None)
     data = {
         "generated_at": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()),
+        # the date the benchmark actually RAN (from its traces), not the date this page was rebuilt
+        "run_at": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(first_ts)) if first_ts else "",
         "run_url": run_url,
+        "video_url": video_url,
+        "video_embed": youtube_embed(video_url),
+        "demo_pr_url": demo_pr_url,
         "stats": stats,
         "providers": provider_stats([e for t in traces.values() for e in t]),
         "cases": [{

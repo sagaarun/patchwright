@@ -1,0 +1,53 @@
+# Republish the dashboard WITHOUT re-running the benchmark: rebuilds the page from a past run's saved
+# artifacts (default: the official Dec 22 run), so the published numbers stay exactly those of that run.
+name: publish-site
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Benchmark run whose results to publish"
+        required: true
+        default: "51133440128"
+      video_url:
+        description: "YouTube link of the demo video (optional)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  actions: read     # read artifacts of the earlier run
+  pages: write
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: pip install -e .
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: bench-*
+          path: artifacts
+          run-id: ${{ github.event.inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Build dashboard
+        env:
+          VIDEO_URL: ${{ github.event.inputs.video_url }}
+        run: |
+          python -m patchwright site artifacts --manifest benchmark/cases.json --out site \
+            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.event.inputs.run_id }}" \
+            --video-url "$VIDEO_URL" \
+            --demo-pr-url "${{ github.server_url }}/${{ github.repository_owner }}/patchwright-demo-target/pull/1"
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

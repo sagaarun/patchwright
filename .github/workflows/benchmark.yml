@@ -94,7 +94,8 @@ jobs:
       - name: Build dashboard
         run: |
           python -m patchwright site artifacts --manifest benchmark/cases.json --out site \
-            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            --demo-pr-url "${{ github.server_url }}/${{ github.repository_owner }}/patchwright-demo-target/pull/1"
       - uses: actions/upload-pages-artifact@v4
         with:
           path: site

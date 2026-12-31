@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Patchwright · live benchmark</title>
+<title>Patchwright · autonomous, verified security patching</title>
+<meta name="description" content="An AI agent that upgrades vulnerable Python libraries, repairs the code the upgrade breaks, proves the fix with an exploit test, and opens a pull request.">
 <style>
   :root {
     --bg: #f6f5f1; --panel: #ffffff; --ink: #1b1d22; --muted: #6a6f7a; --line: #e3e1da;
@@ -77,6 +78,25 @@
                 overflow: auto; font: 12px/1.45 var(--mono); }
   .legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin: 6px 0 12px; flex-wrap: wrap; }
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .hero { padding: 8px 0 36px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+  .eyebrow { font: 500 13px var(--mono); color: var(--accent); margin: 0 0 6px; }
+  .hero h1 { font-size: 52px; margin: 0 0 14px; }
+  .lead { font-size: 18px; line-height: 1.6; max-width: 820px; margin: 0; }
+  .cta { display: flex; gap: 10px; flex-wrap: wrap; margin: 24px 0 0; }
+  .cta a { text-decoration: none; font-weight: 600; font-size: 14px; padding: 10px 16px; border-radius: 8px;
+           border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+  .cta a.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .video { margin-top: 24px; }
+  .video iframe { width: 100%; max-width: 820px; aspect-ratio: 16 / 9; border: 0; border-radius: 10px; display: block; }
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 28px; }
+  .step { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+  .step span { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+               background: var(--accent); color: #fff; font: 600 13px var(--mono); margin-right: 8px; }
+  .step b { font-size: 16px; } .step p { color: var(--muted); margin: 8px 0 0; font-size: 14px; }
+  .note { color: var(--muted); font-size: 14px; margin: 20px 0 0; max-width: 820px; }
+  .h-results { font-size: 26px; text-transform: none; letter-spacing: -0.01em; color: var(--ink); margin: 24px 0 0; }
+  .h-results span { font: 500 13px var(--mono); color: var(--muted); margin-left: 8px; }
+  @media (max-width: 820px) { .steps { grid-template-columns: 1fr; } .hero h1 { font-size: 40px; } }
   footer { margin-top: 48px; color: var(--muted); font-size: 13px; }
   @media (max-width: 820px) { .kpis { grid-template-columns: repeat(2, 1fr); } .cols { grid-template-columns: 1fr; }
     .tl-row { grid-template-columns: 120px 1fr 56px; } }
@@ -84,11 +104,32 @@
 </head>
 <body>
 <div class="wrap">
+  <section class="hero">
+    <p class="eyebrow">Autonomous security-patching agent · Python</p>
+    <h1>Patchwright</h1>
+    <p class="lead">Every app is built on hundreds of open-source libraries, and security holes are found in them every
+      week. Updating them is slow work: the new version often breaks your code, and nobody checks the hole is really
+      closed. <b>Patchwright is an AI agent that does the whole job on its own.</b> It upgrades the vulnerable library,
+      repairs the code the upgrade breaks, proves the hole is closed, and hands developers a pull request with the evidence.</p>
+    <div class="cta" id="cta"></div>
+    <div class="video" id="video"></div>
+    <div class="steps">
+      <div class="step"><span>1</span><b>Finds</b><p>Checks every pinned library against the OSV vulnerability
+        database and picks the smallest fixed version that actually installs.</p></div>
+      <div class="step"><span>2</span><b>Fixes and verifies</b><p>Upgrades it, runs the project's own tests in a sandbox, and if
+        the upgrade broke the code, an AI agent repairs it. Tests, not the AI, decide whether the fix worked.</p></div>
+      <div class="step"><span>3</span><b>Proves and delivers</b><p>Writes an exploit test that must fail on the old version and pass
+        on the new one, then opens a pull request: the way developers already review changes.</p></div>
+    </div>
+    <p class="note">No website to log into, by design: like Dependabot, Patchwright works where code lives.
+      It runs on GitHub's servers and its output is a reviewed pull request. Everything below is live data from its runs.</p>
+  </section>
+
   <header>
     <div>
-      <h1>Patchwright <span id="gen"></span></h1>
-      <p class="tagline">An autonomous multi-agent system that patches vulnerable Python dependencies, repairs the code
-        the upgrade breaks, and does not count a fix as done until the project's own tests pass in a sandbox.</p>
+      <h2 class="h-results">Live benchmark results <span id="gen"></span></h2>
+      <p class="tagline">18 real CVEs in popular libraries, each a small project whose tests pass on the vulnerable
+        version. Scored on behaviour: an honest refusal counts as correct; a claim it can't back up counts as unsafe.</p>
     </div>
     <div class="links" id="links"></div>
   </header>
@@ -144,7 +185,7 @@
   <div class="panel"><table id="providers"><thead><tr><th>Provider</th><th class="num">Calls</th><th class="num">Succeeded</th>
     <th>Failures by status</th><th class="num">Median latency</th></tr></thead><tbody></tbody></table></div>
 
-  <h2>Benchmark cases</h2>
+  <h2 id="cases">Benchmark cases</h2>
   <div class="filters" id="filters"></div>
   <div class="panel"><table><thead><tr><th></th><th>Case</th><th>Kind</th><th>Outcome</th><th>Upgrades</th>
     <th class="num">Edits</th><th>Proof</th><th class="num">Escal.</th><th class="num">LLM</th><th class="num">Time</th></tr></thead>
@@ -177,11 +218,19 @@
   const ICON = { correct: "✓", wrong: "✗", unsafe: "⚠", missing: "·" };
 
   // header
-  document.getElementById("gen").textContent = "run · " + D.generated_at;
+  document.getElementById("gen").textContent = "benchmark ran " + (D.run_at || D.generated_at);
   const links = document.getElementById("links");
-  if (D.run_url) {
-    const repo = D.run_url.split("/actions/")[0];
-    links.append(el("a", { href: repo }, "source"), el("a", { href: D.run_url }, "this benchmark run"));
+  const repo = D.run_url ? D.run_url.split("/actions/")[0] : "";
+  if (D.run_url) links.append(el("a", { href: repo }, "source"), el("a", { href: D.run_url }, "this benchmark run"));
+  const cta = document.getElementById("cta");
+  if (D.video_url) cta.append(el("a", { class: "primary", href: D.video_url }, "▶ Watch the 3-minute demo"));
+  if (D.demo_pr_url) cta.append(el("a", { class: D.video_url ? "" : "primary", href: D.demo_pr_url }, "See a pull request it opened"));
+  if (repo) cta.append(el("a", { href: repo }, "Read the code"), el("a", { href: repo + "#readme" }, "Architecture & setup"));
+  cta.append(el("a", { href: "#cases" }, "Explore the benchmark ↓"));
+  if (D.video_embed) {
+    document.getElementById("video").append(el("iframe", { src: D.video_embed, title: "Patchwright demo video",
+      allow: "accelerometer; encrypted-media; picture-in-picture; fullscreen", allowfullscreen: "",
+      referrerpolicy: "strict-origin-when-cross-origin", loading: "lazy" }));
   }
 
   // KPIs
@@ -287,7 +336,7 @@
     return out;
   }
   const DET = document.getElementById("detail");
-  function drawDetail(c) {
+  function drawDetail(c, scroll = true) {
     DET.replaceChildren(); DET.classList.add("open");
     const tl = c.timeline || { spans: [], events: [], total_ms: 0 };
     const total = Math.max(1, tl.total_ms);
@@ -320,11 +369,11 @@
     DET.append(el("div", { class: "cols" },
       el("div", {}, el("h2", {}, "Event log (" + tl.events.length + ")"), evBox),
       el("div", {}, el("h2", {}, "Report / PR description"), rep)));
-    DET.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (scroll) DET.scrollIntoView({ behavior: "smooth", block: "start" });
   }
   drawTable();
   const first = D.cases.find(c => (c.summary || {}).edits > 0) || D.cases[0];
-  if (first) { selected = first.name; drawTable(); drawDetail(first); window.scrollTo(0, 0); }
+  if (first) { selected = first.name; drawTable(); drawDetail(first, false); }
 })();
 </script>
 </body>

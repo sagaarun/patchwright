@@ -87,10 +87,12 @@ def main(argv: list[str] | None = None) -> int:
     st.add_argument("--manifest", default="benchmark/cases.json")
     st.add_argument("--out", default="site")
     st.add_argument("--run-url", default="")
+    st.add_argument("--video-url", default="")
+    st.add_argument("--demo-pr-url", default="")
     a = ap.parse_args(argv)
     if a.cmd == "site":
         from .site import build as build_site
-        d = build_site(a.artifacts, a.manifest, a.out, a.run_url)
+        d = build_site(a.artifacts, a.manifest, a.out, a.run_url, a.video_url, a.demo_pr_url)
         print(f"site written to {a.out}/index.html ({len(d['cases'])} cases)")
         return 0
     if a.cmd == "bench-report":
